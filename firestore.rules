@@ -1,0 +1,48 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function role(r) { return signedIn() && request.auth.token.role == r; }
+    function admin() { return role('admin'); }
+    function parentOf(studentId) {
+      return signedIn() && exists(/databases/$(database)/documents/students/$(studentId))
+        && get(/databases/$(database)/documents/students/$(studentId)).data.parentUid == request.auth.uid;
+    }
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || admin());
+      allow write: if false;
+    }
+    match /students/{studentId} {
+      allow read: if admin() || parentOf(studentId);
+      allow create, update, delete: if admin();
+    }
+    match /classes/{id} {
+      allow read: if signedIn();
+      allow write: if admin();
+    }
+    match /attendance/{id} {
+      allow read: if admin() || parentOf(resource.data.studentId);
+      allow write: if admin() || role('teacher');
+    }
+    match /grades/{id} {
+      allow read: if admin() || parentOf(resource.data.studentId);
+      allow write: if admin() || role('teacher');
+    }
+    match /notifications/{id} {
+      allow read: if admin() || (signedIn() && request.auth.uid in resource.data.recipientUids);
+      allow write: if admin();
+    }
+    match /events/{id} { allow read: if signedIn(); allow write: if admin(); }
+    match /tripApprovals/{id} {
+      allow read: if admin() || parentOf(resource.data.studentId);
+      allow create, update: if parentOf(request.resource.data.studentId) && request.resource.data.keys().hasOnly(['eventId','studentId','approved','updatedAt']);
+      allow delete: if admin();
+    }
+    match /homework/{id} { allow read: if signedIn(); allow write: if admin() || role('teacher'); }
+    match /messages/{id} {
+      allow read, create: if signedIn() && request.auth.uid in resource.data.participantUids;
+      allow update, delete: if admin();
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
